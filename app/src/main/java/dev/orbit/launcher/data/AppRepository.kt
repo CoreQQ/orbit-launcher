@@ -7,6 +7,9 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.provider.Settings
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 import java.util.Locale
 
 data class AppInfo(
@@ -18,11 +21,47 @@ data class AppInfo(
     /** Системное и не обновлённое — удалить нельзя */
     val isSystem: Boolean,
     val versionName: String?,
+    /** Время обновления пакета: ключ для кэша карточек */
+    val updated: Long,
 )
 
 class AppRepository(private val context: Context) {
 
     private val pm get() = context.packageManager
+    private val store = File(context.filesDir, "apps.json")
+
+    /** Список с прошлого запуска: экран рисуется сразу, не дожидаясь системы */
+    fun cached(): List<AppInfo> = runCatching {
+        val arr = JSONArray(store.readText())
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            AppInfo(
+                pkg = o.getString("p"),
+                activity = o.getString("a"),
+                label = o.getString("l"),
+                isLeanback = o.getBoolean("tv"),
+                isSystem = o.getBoolean("s"),
+                versionName = o.optString("v").ifEmpty { null },
+                updated = o.getLong("u"),
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    fun save(list: List<AppInfo>) {
+        runCatching {
+            val arr = JSONArray()
+            list.forEach { a ->
+                arr.put(
+                    JSONObject().put("p", a.pkg).put("a", a.activity).put("l", a.label)
+                        .put("tv", a.isLeanback).put("s", a.isSystem)
+                        .put("v", a.versionName).put("u", a.updated),
+                )
+            }
+            val tmp = File(store.path + ".tmp")
+            tmp.writeText(arr.toString())
+            tmp.renameTo(store)
+        }
+    }
 
     fun load(): List<AppInfo> {
         val result = LinkedHashMap<String, AppInfo>()
@@ -36,13 +75,15 @@ class AppRepository(private val context: Context) {
                 val flags = ai.applicationInfo.flags
                 val system = flags and ApplicationInfo.FLAG_SYSTEM != 0 &&
                     flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP == 0
+                val info = runCatching { pm.getPackageInfo(pkg, 0) }.getOrNull()
                 result[pkg] = AppInfo(
                     pkg = pkg,
                     activity = ai.name,
                     label = ri.loadLabel(pm)?.toString()?.trim().orEmpty().ifEmpty { pkg },
                     isLeanback = leanback,
                     isSystem = system,
-                    versionName = installedVersion(pkg),
+                    versionName = info?.versionName,
+                    updated = info?.lastUpdateTime ?: 0L,
                 )
             }
         }
@@ -104,6 +145,7 @@ class AppRepository(private val context: Context) {
             "org.videolan.vlc",
             "org.xbmc.kodi",
             "com.google.android.youtube.tvmusic",
+            "com.ionitech.airscreen",             // AirScreen (AirPlay)
         )
     }
 }

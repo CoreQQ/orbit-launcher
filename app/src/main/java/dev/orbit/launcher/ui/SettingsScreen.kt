@@ -2,8 +2,8 @@ package dev.orbit.launcher.ui
 
 import android.content.Intent
 import android.provider.Settings
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,8 +15,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -40,12 +42,15 @@ import androidx.tv.material3.Text
 import dev.orbit.launcher.BuildConfig
 import dev.orbit.launcher.MainViewModel
 import dev.orbit.launcher.install.ApkInstaller
+import dev.orbit.launcher.keys.ButtonStore
 import kotlinx.coroutines.delay
 
 @Composable
 fun SettingsScreen(vm: MainViewModel) {
     val context = LocalContext.current
     val columns by vm.columns.collectAsStateWithLifecycle()
+    val theme by vm.theme.collectAsStateWithLifecycle()
+    val effects by vm.effects.collectAsStateWithLifecycle()
     val hidden by vm.hidden.collectAsStateWithLifecycle()
     val apps by vm.apps.collectAsStateWithLifecycle()
     val catalogUrl by vm.catalogUrl.collectAsStateWithLifecycle()
@@ -54,16 +59,18 @@ fun SettingsScreen(vm: MainViewModel) {
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val canInstall = remember(lifecycleState) { vm.canInstall() }
     val hiddenApps = remember(apps, hidden) { apps.filter { it.pkg in hidden } }
+    val bindings by vm.bindings.collectAsStateWithLifecycle()
+    val serviceOn = remember(lifecycleState) { ButtonStore.isServiceEnabled(context) }
 
     LaunchedEffect(Unit) {
         delay(60)
         runCatching { first.requestFocus() }
     }
 
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier
-            .fillMaxSize()
-            .background(BackgroundBrush),
+            .fillMaxSize(),
         contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 32.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -75,13 +82,31 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
 
-        item { SectionTitle("ЛАУНЧЕР", Modifier.padding(start = 4.dp, top = 6.dp)) }
+        item { SectionTitle("Лаунчер", Modifier.padding(start = 4.dp, top = 6.dp)) }
+        item {
+            OrbitButton(
+                text = "Тема: ${theme.title}",
+                subtitle = "Нажимайте, чтобы выбрать",
+                icon = Icons.Filled.Favorite,
+                modifier = Modifier.fillMaxWidth().focusRequester(first),
+                onClick = vm::cycleTheme,
+            )
+        }
+        item {
+            OrbitButton(
+                text = "Плавные эффекты: " + if (effects) "включены" else "выключены",
+                subtitle = "Выключите, если приставка всё ещё подтормаживает",
+                icon = Icons.Filled.PlayArrow,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = vm::toggleEffects,
+            )
+        }
         item {
             OrbitButton(
                 text = "Колонок в сетке: $columns",
                 subtitle = "Нажмите, чтобы переключить 5 / 6 / 7",
                 icon = Icons.Filled.Star,
-                modifier = Modifier.fillMaxWidth().focusRequester(first),
+                modifier = Modifier.fillMaxWidth(),
                 onClick = vm::cycleColumns,
             )
         }
@@ -100,11 +125,13 @@ fun SettingsScreen(vm: MainViewModel) {
                 text = "Обновить список приложений",
                 icon = Icons.Filled.Refresh,
                 modifier = Modifier.fillMaxWidth(),
-                onClick = vm::refresh,
+                onClick = { vm.refresh() },
             )
         }
 
-        item { SectionTitle("СИСТЕМА", Modifier.padding(start = 4.dp, top = 12.dp)) }
+        buttonsSection(vm, bindings, serviceOn) { openAccessibilitySettings(vm) }
+
+        item { SectionTitle("Система", Modifier.padding(start = 4.dp, top = 12.dp)) }
         item {
             OrbitButton(
                 text = "Установка APK: " + if (canInstall) "разрешена" else "не разрешена",
@@ -141,7 +168,7 @@ fun SettingsScreen(vm: MainViewModel) {
 
         item {
             SectionTitle(
-                "СКРЫТЫЕ ПРИЛОЖЕНИЯ · ${hiddenApps.size}",
+                "Скрытые приложения · ${hiddenApps.size}",
                 Modifier.padding(start = 4.dp, top = 12.dp),
             )
         }
@@ -174,4 +201,7 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
     }
+    LearnOverlay(vm)
+    }
+    ButtonDialogs(vm)
 }

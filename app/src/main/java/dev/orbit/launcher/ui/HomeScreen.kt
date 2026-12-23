@@ -1,8 +1,16 @@
 package dev.orbit.launcher.ui
 
 import android.text.format.DateFormat
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.State
+import androidx.compose.runtime.key
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,13 +28,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +58,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private val SIDE = 48.dp
+
 @Composable
 fun HomeScreen(vm: MainViewModel) {
     val apps by vm.apps.collectAsStateWithLifecycle()
@@ -57,7 +67,8 @@ fun HomeScreen(vm: MainViewModel) {
     val hidden by vm.hidden.collectAsStateWithLifecycle()
     val columns by vm.columns.collectAsStateWithLifecycle()
     val moving by vm.moving.collectAsStateWithLifecycle()
-    val install by vm.install.collectAsStateWithLifecycle()
+    val effects by vm.effects.collectAsStateWithLifecycle()
+    val homeTick by vm.homeTick.collectAsStateWithLifecycle()
 
     val visible = remember(apps, hidden) { apps.filter { it.pkg !in hidden } }
     val favApps = remember(visible, favs) {
@@ -67,17 +78,36 @@ fun HomeScreen(vm: MainViewModel) {
     val rows = remember(visible, columns) { visible.chunked(columns) }
 
     var menuFor by remember { mutableStateOf<AppInfo?>(null) }
+    // Читает только Hero, поэтому смена фокуса не перерисовывает весь экран
+    val focusedApp = remember { mutableStateOf<AppInfo?>(null) }
     val firstFocus = remember { FocusRequester() }
-    var initialFocusDone by rememberSaveable { mutableStateOf(false) }
+    val listState = rememberLazyListState()
     val favRowState = rememberLazyListState()
+
+    val onFocused: (AppInfo) -> Unit = remember(vm) {
+        { app ->
+            focusedApp.value = app
+            vm.onAppFocused(app)
+        }
+    }
 
     // Начальный фокус — на первое избранное или первое приложение
     LaunchedEffect(visible.isNotEmpty()) {
-        if (visible.isNotEmpty() && !initialFocusDone) {
-            delay(80)
+        if (visible.isNotEmpty()) {
+            withFrameNanos { }
             runCatching { firstFocus.requestFocus() }
-            initialFocusDone = true
         }
+    }
+
+    // Home на главном экране — в начало
+    val startTick = remember { homeTick }
+    LaunchedEffect(homeTick) {
+        if (homeTick == startTick) return@LaunchedEffect
+        menuFor = null
+        listState.scrollToItem(0)
+        favRowState.scrollToItem(0)
+        withFrameNanos { }
+        runCatching { firstFocus.requestFocus() }
     }
 
     // В режиме перестановки держим двигаемую карточку в зоне видимости
@@ -85,120 +115,109 @@ fun HomeScreen(vm: MainViewModel) {
         val pkg = moving ?: return@LaunchedEffect
         val idx = favApps.indexOfFirst { it.pkg == pkg }
         if (idx < 0) return@LaunchedEffect
-        val visibleIdx = favRowState.layoutInfo.visibleItemsInfo.map { it.index }
-        if (visibleIdx.isEmpty() || idx <= visibleIdx.first() || idx >= visibleIdx.last()) {
+        val shown = favRowState.layoutInfo.visibleItemsInfo.map { it.index }
+        if (shown.isEmpty() || idx <= shown.first() || idx >= shown.last()) {
             favRowState.animateScrollToItem((idx - 1).coerceAtLeast(0))
         }
     }
 
     BackHandler(enabled = moving != null) { vm.stopMoving() }
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(BackgroundBrush),
-    ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 64.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            item(key = "header") {
-                Header(
-                    onInstall = { vm.go(Screen.Install) },
-                    onSettings = { vm.go(Screen.Settings) },
-                )
-            }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            TopBar(
+                onAirPlay = vm::openAirPlay,
+                onInstall = { vm.go(Screen.Install) },
+                onSettings = { vm.go(Screen.Settings) },
+            )
+            Hero(focusedApp, moving = moving != null)
 
-            item(key = "fav_title") {
-                SectionTitle(
-                    text = if (moving != null) "ИЗБРАННОЕ · ◀ ▶ двигать, OK — готово" else "ИЗБРАННОЕ",
-                    modifier = Modifier.padding(start = 8.dp, top = 10.dp),
-                )
-            }
-
-            item(key = "fav_row") {
-                if (favApps.isEmpty()) {
-                    Text(
-                        text = "Зажмите OK на любом приложении → «В избранное»",
-                        color = OrbitColors.TextDim,
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 8.dp),
-                    )
-                } else {
-                    LazyRow(
-                        state = favRowState,
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                    ) {
-                        itemsIndexed(favApps, key = { _, a -> a.pkg }) { i, app ->
-                            val isMoving = moving == app.pkg
-                            AppCard(
-                                app = app,
-                                icons = vm.icons,
-                                modifier = Modifier.width(184.dp),
-                                cardModifier = if (i == 0) Modifier.focusRequester(firstFocus) else Modifier,
-                                highlighted = isMoving,
-                                onPreviewKey = if (!isMoving) null else { ev ->
-                                    if (ev.type != KeyEventType.KeyDown) {
-                                        false
-                                    } else {
-                                        when (ev.key) {
-                                            Key.DirectionLeft -> { vm.moveFavorite(app.pkg, -1); true }
-                                            Key.DirectionRight -> { vm.moveFavorite(app.pkg, +1); true }
-                                            Key.DirectionUp, Key.DirectionDown -> true
-                                            else -> false
-                                        }
-                                    }
-                                },
-                                onLongClick = { if (moving == null) menuFor = app },
-                                onClick = { if (moving != null) vm.stopMoving() else vm.launch(app) },
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(top = 6.dp, bottom = 56.dp),
+            ) {
+                item(key = "favorites") {
+                    Box(Modifier.fadeAbove(listState, 0)) {
+                        if (favApps.isEmpty()) {
+                            Text(
+                                text = "Здесь будет избранное. Удерживайте OK на приложении и выберите «В избранное».",
+                                color = OrbitColors.TextDim,
+                                fontSize = 14.sp,
+                                modifier = Modifier.padding(horizontal = SIDE, vertical = 20.dp),
                             )
+                        } else {
+                            LazyRow(
+                                state = favRowState,
+                                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                                contentPadding = PaddingValues(horizontal = SIDE, vertical = 16.dp),
+                            ) {
+                                itemsIndexed(favApps, key = { _, a -> a.pkg }) { i, app ->
+                                    val isMoving = moving == app.pkg
+                                    AppCard(
+                                        app = app,
+                                        icons = vm.icons,
+                                        effects = effects,
+                                        modifier = Modifier
+                                            .width(200.dp)
+                                            .then(if (i == 0) Modifier.focusRequester(firstFocus) else Modifier),
+                                        highlighted = isMoving,
+                                        onPreviewKey = if (!isMoving) null else { ev -> moveKey(ev, vm, app.pkg) },
+                                        onFocused = { onFocused(app) },
+                                        onLongClick = { if (moving == null) menuFor = app },
+                                        onClick = { if (moving != null) vm.stopMoving() else vm.launch(app) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-            }
 
-            item(key = "apps_title") {
-                SectionTitle(
-                    text = "ВСЕ ПРИЛОЖЕНИЯ · ${visible.size}",
-                    modifier = Modifier.padding(start = 8.dp, top = 6.dp),
-                )
-            }
+                item(key = "apps_title") {
+                    SectionTitle(
+                        text = "Все приложения",
+                        modifier = Modifier
+                            .fadeAbove(listState, 1)
+                            .padding(start = SIDE, top = 6.dp, bottom = 4.dp),
+                    )
+                }
 
-            itemsIndexed(rows, key = { i, _ -> "row_$i" }) { ri, row ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
-                    row.forEachIndexed { ci, app ->
-                        AppCard(
-                            app = app,
-                            icons = vm.icons,
-                            modifier = Modifier.weight(1f),
-                            cardModifier = if (favApps.isEmpty() && ri == 0 && ci == 0) {
-                                Modifier.focusRequester(firstFocus)
-                            } else {
-                                Modifier
-                            },
-                            onLongClick = { if (moving == null) menuFor = app },
-                            onClick = { if (moving == null) vm.launch(app) },
-                        )
+                itemsIndexed(rows, key = { i, _ -> i }, contentType = { _, _ -> "row" }) { ri, row ->
+                    Row(
+                        modifier = Modifier
+                            .fadeAbove(listState, ri + 2)
+                            .fillMaxWidth()
+                            .padding(horizontal = SIDE, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        row.forEachIndexed { ci, app ->
+                            key(app.pkg) {
+                                AppCard(
+                                    app = app,
+                                    icons = vm.icons,
+                                    effects = effects,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .then(
+                                            if (favApps.isEmpty() && ri == 0 && ci == 0) {
+                                                Modifier.focusRequester(firstFocus)
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
+                                    onFocused = { onFocused(app) },
+                                    onLongClick = { if (moving == null) menuFor = app },
+                                    onClick = { if (moving == null) vm.launch(app) },
+                                )
+                            }
+                        }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                     }
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
 
-        InstallStatusBar(
-            state = install,
-            onDismiss = vm::dismissInstall,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 20.dp),
-        )
+        InstallStatus(vm, Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp))
     }
 
     menuFor?.let { app ->
@@ -216,8 +235,61 @@ fun HomeScreen(vm: MainViewModel) {
     }
 }
 
+private fun moveKey(ev: KeyEvent, vm: MainViewModel, pkg: String): Boolean {
+    if (ev.type != KeyEventType.KeyDown) return false
+    return when (ev.key) {
+        Key.DirectionLeft -> { vm.moveFavorite(pkg, -1); true }
+        Key.DirectionRight -> { vm.moveFavorite(pkg, +1); true }
+        Key.DirectionUp, Key.DirectionDown -> true
+        else -> false
+    }
+}
+
+/** Ряд, уходящий вверх под имя приложения, плавно гаснет, а не режется по линейке */
+private fun Modifier.fadeAbove(state: LazyListState, index: Int): Modifier = graphicsLayer {
+    val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+    alpha = if (item == null || item.offset >= 0) {
+        1f
+    } else {
+        (1f + item.offset / (item.size * 0.3f)).coerceIn(0f, 1f)
+    }
+    compositingStrategy = CompositingStrategy.ModulateAlpha
+}
+
+/** Отдельно от экрана: проценты загрузки не перерисовывают сетку */
 @Composable
-private fun Header(onInstall: () -> Unit, onSettings: () -> Unit) {
+private fun InstallStatus(vm: MainViewModel, modifier: Modifier) {
+    val install by vm.install.collectAsStateWithLifecycle()
+    InstallStatusBar(state = install, onDismiss = vm::dismissInstall, modifier = modifier)
+}
+
+@Composable
+private fun Hero(app: State<AppInfo?>, moving: Boolean) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .height(92.dp)
+            .padding(start = SIDE, end = 320.dp),
+        verticalArrangement = Arrangement.Bottom,
+    ) {
+        Text(
+            text = app.value?.label ?: "Orbit",
+            fontSize = 38.sp,
+            fontWeight = FontWeight.Light,
+            color = OrbitColors.Text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = if (moving) "◀ ▶ двигают карточку, OK — готово" else "OK — открыть, удерживать — меню",
+            fontSize = 14.sp,
+            color = OrbitColors.TextDim,
+        )
+    }
+}
+
+@Composable
+private fun TopBar(onAirPlay: () -> Unit, onInstall: () -> Unit, onSettings: () -> Unit) {
     val context = LocalContext.current
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
@@ -232,25 +304,26 @@ private fun Header(onInstall: () -> Unit, onSettings: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp),
+            .padding(start = SIDE, end = SIDE, top = 26.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column {
-            Text(
-                text = timeFmt.format(Date(now)),
-                fontSize = 46.sp,
-                fontWeight = FontWeight.Light,
-                color = OrbitColors.Text,
-            )
-            Text(
-                text = dateFmt.format(Date(now)).replaceFirstChar { it.titlecase(Locale.getDefault()) },
-                fontSize = 15.sp,
-                color = OrbitColors.TextDim,
-            )
-        }
-        Spacer(Modifier.weight(1f))
-        OrbitButton(text = "Установить APK", icon = Icons.Filled.Add, onClick = onInstall)
+        Text(
+            text = timeFmt.format(Date(now)),
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Medium,
+            color = OrbitColors.Text,
+        )
         HSpacer(14)
+        Text(
+            text = dateFmt.format(Date(now)),
+            fontSize = 15.sp,
+            color = OrbitColors.TextDim,
+        )
+        Spacer(Modifier.weight(1f))
+        OrbitButton(text = "AirPlay", icon = Icons.Filled.Share, onClick = onAirPlay)
+        HSpacer(12)
+        OrbitButton(text = "Установить APK", icon = Icons.Filled.Add, onClick = onInstall)
+        HSpacer(12)
         OrbitButton(text = "Настройки", icon = Icons.Filled.Settings, onClick = onSettings)
     }
 }

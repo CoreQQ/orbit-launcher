@@ -1,17 +1,23 @@
 package dev.orbit.launcher
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.orbit.launcher.data.AppInfo
 import dev.orbit.launcher.data.AppRepository
+import dev.orbit.launcher.data.IconCache
 import dev.orbit.launcher.install.ApkInstaller
 import dev.orbit.launcher.install.Catalog
 import dev.orbit.launcher.install.CatalogState
 import dev.orbit.launcher.install.Downloader
 import dev.orbit.launcher.install.InstallBus
 import dev.orbit.launcher.install.InstallEvent
+import dev.orbit.launcher.keys.ButtonStore
+import dev.orbit.launcher.keys.KeyBinding
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,7 +29,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** accent = null: фон подстраивается под приложение в фокусе */
+enum class Theme(val title: String, val accent: Int?) {
+    Live("Живая (цвет приложения)", null),
+    Ocean("Океан", 0xFF6C8CFF.toInt()),
+    Aurora("Аврора", 0xFF5CF2C2.toInt()),
+    Sunset("Закат", 0xFFF2A25C.toInt()),
+    Neon("Неон", 0xFFE05CF2.toInt()),
+}
+
 enum class Screen { Home, Install, Settings }
+
+const val AIRPLAY_PKG = "com.ionitech.airscreen"
+
+data class ButtonDraft(val binding: KeyBinding, val isNew: Boolean)
 
 sealed interface InstallState {
     data object Idle : InstallState
@@ -41,7 +60,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val repo = orbit.repo
     val icons = orbit.icons
 
-    private val _apps = MutableStateFlow<List<AppInfo>>(emptyList())
+    private val _apps = MutableStateFlow(repo.cached())
     val apps: StateFlow<List<AppInfo>> = _apps.asStateFlow()
 
     private val _favorites = MutableStateFlow(prefs.favorites)
@@ -52,6 +71,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _columns = MutableStateFlow(prefs.columns)
     val columns: StateFlow<Int> = _columns.asStateFlow()
+
+    private val _theme = MutableStateFlow(Theme.entries.firstOrNull { it.name == prefs.theme } ?: Theme.Live)
+    val theme: StateFlow<Theme> = _theme.asStateFlow()
+
+    private val _effects = MutableStateFlow(prefs.effects)
+    val effects: StateFlow<Boolean> = _effects.asStateFlow()
+
+    /** Цвет приложения в фокусе, из него строится фон */
+    private val _focusAccent = MutableStateFlow(IconCache.DEFAULT_ACCENT)
+    val focusAccent: StateFlow<Int> = _focusAccent.asStateFlow()
+
+    /** Растёт, когда Home нажали уже на главном экране: вернуться в начало */
+    private val _homeTick = MutableStateFlow(0)
+    val homeTick: StateFlow<Int> = _homeTick.asStateFlow()
 
     private val _screen = MutableStateFlow(Screen.Home)
     val screen: StateFlow<Screen> = _screen.asStateFlow()
@@ -79,8 +112,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var currentName: String = ""
 
     init {
+        icons.preload(favoritesFirst(_apps.value))
         refresh()
-        viewModelScope.launch { orbit.packageEvents.collect { refresh() } }
+        viewModelScope.launch {
+            orbit.packageEvents.collect { pkg ->
+                // AirScreen только что поставили (в т.ч. из Play Маркета) → сразу в избранное
+                if (pkg == AIRPLAY_PKG && pkg !in _favorites.value) setFavorites(_favorites.value + pkg)
+                // Play Маркет шлёт события пачками, читаем список один раз
+                refresh(delayMs = 600)
+            }
+        }
         viewModelScope.launch { InstallBus.events.collect { onInstallEvent(it) } }
     }
 
@@ -93,15 +134,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun goHome() = go(Screen.Home)
 
+    fun onHomePressed() {
+        if (_screen.value == Screen.Home) _homeTick.value++ else goHome()
+        _moving.value = null
+    }
+
     // ---------- приложения ----------
 
-    fun refresh() {
+    private var lastRefresh = 0L
+
+    fun refresh(delayMs: Long = 0) {
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
+            delay(delayMs)
             val list = withContext(Dispatchers.IO) { repo.load() }
-            _apps.value = list
+            lastRefresh = SystemClock.elapsedRealtime()
+            if (list != _apps.value) {
+                _apps.value = list
+                withContext(Dispatchers.IO) { repo.save(list) }
+            }
+            icons.preload(favoritesFirst(list))
             seedFavorites(list)
         }
+    }
+
+    /** Об установке и удалении сообщает система, поэтому при возврате домой перечитываем редко */
+    fun refreshIfStale() {
+        if (SystemClock.elapsedRealtime() - lastRefresh > 10 * 60_000L) refresh(delayMs = 800)
+    }
+
+    private fun favoritesFirst(list: List<AppInfo>): List<AppInfo> {
+        val favs = prefs.favorites.toSet()
+        return list.sortedByDescending { it.pkg in favs }
+    }
+
+    fun onAppFocused(app: AppInfo) {
+        icons.peek(app)?.let { _focusAccent.value = it.accent }
     }
 
     private fun seedFavorites(list: List<AppInfo>) {
@@ -182,6 +250,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.columns = next
     }
 
+    fun cycleTheme() {
+        val next = Theme.entries[(_theme.value.ordinal + 1) % Theme.entries.size]
+        _theme.value = next
+        prefs.theme = next.name
+    }
+
+    fun toggleEffects() {
+        _effects.value = !_effects.value
+        prefs.effects = _effects.value
+    }
+
     // ---------- витрина ----------
 
     fun ensureCatalog() {
@@ -200,6 +279,91 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.catalogUrl = url
         _catalogUrl.value = prefs.catalogUrl
         loadCatalog()
+    }
+
+    // ---------- AirPlay / Play Маркет ----------
+
+    /** Открыть AirPlay-приёмник; если не установлен — в витрину к нему */
+    fun openAirPlay() {
+        val app = _apps.value.firstOrNull { it.pkg == AIRPLAY_PKG }
+        if (app != null) {
+            launch(app)
+        } else {
+            toast("Установите AirScreen — приёмник AirPlay для iPhone")
+            go(Screen.Install)
+        }
+    }
+
+    fun openStore(pkg: String) {
+        val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg"))
+        val web = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$pkg"))
+        if (!repo.start(market) && !repo.start(web)) toast("Play Маркет недоступен")
+    }
+
+    // ---------- кнопки пульта ----------
+
+    val bindings: StateFlow<List<KeyBinding>> = ButtonStore.bindings
+
+    private val _learning = MutableStateFlow(false)
+    val learning: StateFlow<Boolean> = _learning.asStateFlow()
+    val isLearning: Boolean get() = _learning.value
+
+    /** Кнопка, которую сейчас настраиваем (null — редактор закрыт) */
+    private val _draft = MutableStateFlow<ButtonDraft?>(null)
+    val draft: StateFlow<ButtonDraft?> = _draft.asStateFlow()
+
+    private var learnJob: Job? = null
+
+    fun startLearning() {
+        ButtonStore.learning = true
+        _learning.value = true
+        learnJob?.cancel()
+        learnJob = viewModelScope.launch {
+            delay(15_000)
+            if (_learning.value) {
+                stopLearning()
+                toast("Нажатие не дошло до приставки — кнопка ничего не отправляет или её забирает система")
+            }
+        }
+    }
+
+    fun stopLearning() {
+        learnJob?.cancel()
+        _learning.value = false
+        ButtonStore.learning = false
+    }
+
+    fun onKeyLearned(keyCode: Int, scanCode: Int) {
+        stopLearning()
+        val existing = ButtonStore.find(keyCode, scanCode)
+        _draft.value = ButtonDraft(existing ?: KeyBinding(keyCode, scanCode), isNew = existing == null)
+    }
+
+    fun editBinding(b: KeyBinding) {
+        _draft.value = ButtonDraft(b, isNew = false)
+    }
+
+    fun updateDraft(b: KeyBinding) {
+        _draft.value = _draft.value?.copy(binding = b)
+    }
+
+    fun saveDraft() {
+        val d = _draft.value ?: return
+        if (d.binding.short == null && d.binding.long == null) {
+            ButtonStore.remove(d.binding.id)
+        } else {
+            ButtonStore.upsert(d.binding)
+        }
+        _draft.value = null
+    }
+
+    fun deleteDraft() {
+        _draft.value?.let { ButtonStore.remove(it.binding.id) }
+        _draft.value = null
+    }
+
+    fun closeDraft() {
+        _draft.value = null
     }
 
     // ---------- установка ----------

@@ -19,6 +19,15 @@ class Prefs(context: Context) {
         get() = sp.getInt(K_COLS, 6)
         set(value) = sp.edit().putInt(K_COLS, value).apply()
 
+    var theme: String
+        get() = sp.getString(K_THEME, "").orEmpty()
+        set(value) = sp.edit().putString(K_THEME, value).apply()
+
+    /** Плавные переходы; false — всё переключается мгновенно */
+    var effects: Boolean
+        get() = sp.getBoolean(K_EFFECTS, true)
+        set(value) = sp.edit().putBoolean(K_EFFECTS, value).apply()
+
     /** Пусто = встроенная витрина из assets/catalog.json */
     var catalogUrl: String
         get() = sp.getString(K_CATALOG, "").orEmpty()
@@ -42,6 +51,8 @@ class Prefs(context: Context) {
         const val K_COLS = "columns"
         const val K_CATALOG = "catalog_url"
         const val K_RECENT = "recent_urls"
+        const val K_THEME = "theme"
+        const val K_EFFECTS = "effects"
         const val K_SEEDED = "seeded"
     }
 }

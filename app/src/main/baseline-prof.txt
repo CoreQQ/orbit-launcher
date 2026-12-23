@@ -1,0 +1,3 @@
+# Компилируется при установке: первый запуск и скролл без JIT
+HSPLdev/orbit/launcher/**->**(**)**
+Ldev/orbit/launcher/**;

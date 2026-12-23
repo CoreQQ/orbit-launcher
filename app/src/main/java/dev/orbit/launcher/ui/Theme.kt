@@ -19,7 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -36,20 +35,20 @@ import androidx.tv.material3.Text
 import androidx.tv.material3.darkColorScheme
 
 object OrbitColors {
-    val Bg1 = Color(0xFF0E1428)
     val Bg2 = Color(0xFF05070D)
     val Accent = Color(0xFF6C8CFF)
-    val Panel = Color(0xFF161C2E)
+    /** Кнопки: полупрозрачные, фон просвечивает */
+    val Chip = Color(0x1FFFFFFF)
+    val ChipHi = Color(0x3DFFFFFF)
+    val Panel = Color(0xFF161A28)
     val PanelHi = Color(0xFF222A42)
     val Focus = Color(0xFFEDEFF7)
     val OnFocus = Color(0xFF0B1020)
     val Text = Color(0xFFEDEFF7)
-    val TextDim = Color(0xFF8E97AD)
+    val TextDim = Color(0xFFB4BACB)
     val Ok = Color(0xFF4CD58A)
     val Error = Color(0xFFFF6B6B)
 }
-
-val BackgroundBrush = Brush.verticalGradient(listOf(OrbitColors.Bg1, OrbitColors.Bg2))
 
 @Composable
 fun OrbitTheme(content: @Composable () -> Unit) {
@@ -77,7 +76,6 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
         color = OrbitColors.TextDim,
         fontSize = 15.sp,
         fontWeight = FontWeight.Medium,
-        letterSpacing = 0.5.sp,
     )
 }
 
@@ -93,25 +91,25 @@ fun OrbitButton(
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(14.dp)
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
         enabled = enabled,
         modifier = modifier,
         shape = ClickableSurfaceDefaults.shape(shape = shape),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
         border = ClickableSurfaceDefaults.border(
             border = if (selected) Border(BorderStroke(2.dp, OrbitColors.Accent), shape = shape) else Border.None,
         ),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) OrbitColors.PanelHi else OrbitColors.Panel,
+            containerColor = if (selected) OrbitColors.ChipHi else OrbitColors.Chip,
             contentColor = if (enabled) OrbitColors.Text else OrbitColors.TextDim,
             focusedContainerColor = OrbitColors.Focus,
             focusedContentColor = OrbitColors.OnFocus,
             pressedContainerColor = OrbitColors.Accent,
             pressedContentColor = OrbitColors.OnFocus,
-            disabledContainerColor = OrbitColors.Panel.copy(alpha = 0.5f),
+            disabledContainerColor = OrbitColors.Chip.copy(alpha = 0.05f),
             disabledContentColor = OrbitColors.TextDim,
         ),
     ) {

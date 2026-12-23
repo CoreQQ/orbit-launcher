@@ -14,7 +14,7 @@ android {
         targetSdk = 34
         // CI передаёт номер сборки, чтобы каждая новая APK ставилась поверх старой
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "0.1.0-dev"
+        versionName = System.getenv("VERSION_NAME") ?: "0.2.0-dev"
     }
 
     signingConfigs {
@@ -70,6 +70,9 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.tv:tv-material:1.0.0")
+
+    // Доносит baseline profile до системы при установке не из Play Маркета
+    implementation("androidx.profileinstaller:profileinstaller:1.3.1")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 }
