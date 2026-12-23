@@ -85,8 +85,7 @@ fun InstallScreen(vm: MainViewModel) {
 
     Box(
         Modifier
-            .fillMaxSize()
-            .background(BackgroundBrush),
+            .fillMaxSize(),
     ) {
         Column(
             Modifier
@@ -442,7 +441,7 @@ private fun UrlTab(vm: MainViewModel, guard: (() -> Unit) -> Unit) {
             }
         }
         if (recent.isNotEmpty()) {
-            item { SectionTitle("НЕДАВНИЕ", Modifier.padding(top = 10.dp, start = 4.dp)) }
+            item { SectionTitle("Недавние", Modifier.padding(top = 10.dp, start = 4.dp)) }
             items(recent, key = { it }) { url ->
                 OrbitButton(
                     text = url.substringBefore('?').substringAfterLast('/').ifBlank { url },

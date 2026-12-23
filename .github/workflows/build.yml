@@ -34,7 +34,7 @@ jobs:
       - name: Build release APK
         env:
           VERSION_CODE: ${{ github.run_number }}
-          VERSION_NAME: 0.1.${{ github.run_number }}
+          VERSION_NAME: 0.2.${{ github.run_number }}
           ORBIT_KEYSTORE_PASSWORD: ${{ secrets.ORBIT_KEYSTORE_PASSWORD }}
           ORBIT_KEY_ALIAS: ${{ secrets.ORBIT_KEY_ALIAS }}
           ORBIT_KEY_PASSWORD: ${{ secrets.ORBIT_KEY_PASSWORD }}
@@ -45,7 +45,7 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk "out/orbit-launcher-0.1.${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "out/orbit-launcher-0.2.${{ github.run_number }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:

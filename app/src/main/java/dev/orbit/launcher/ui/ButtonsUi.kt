@@ -53,7 +53,7 @@ fun LazyListScope.buttonsSection(
     serviceOn: Boolean,
     openAccessibility: () -> Unit,
 ) {
-    item { SectionTitle("КНОПКИ ПУЛЬТА", Modifier.padding(start = 4.dp, top = 12.dp)) }
+    item { SectionTitle("Кнопки пульта", Modifier.padding(start = 4.dp, top = 12.dp)) }
     item {
         OrbitButton(
             text = "Служба кнопок: " + if (serviceOn) "включена" else "выключена",

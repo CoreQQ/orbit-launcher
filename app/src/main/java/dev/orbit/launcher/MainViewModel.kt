@@ -3,11 +3,13 @@ package dev.orbit.launcher
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.orbit.launcher.data.AppInfo
 import dev.orbit.launcher.data.AppRepository
+import dev.orbit.launcher.data.IconCache
 import dev.orbit.launcher.install.ApkInstaller
 import dev.orbit.launcher.install.Catalog
 import dev.orbit.launcher.install.CatalogState
@@ -26,6 +28,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+
+/** accent = null: фон подстраивается под приложение в фокусе */
+enum class Theme(val title: String, val accent: Int?) {
+    Live("Живая: цвет приложения", null),
+    Ocean("Океан", 0xFF6C8CFF.toInt()),
+    Aurora("Аврора", 0xFF5CF2C2.toInt()),
+    Sunset("Закат", 0xFFF2A25C.toInt()),
+    Neon("Неон", 0xFFE05CF2.toInt()),
+}
 
 enum class Screen { Home, Install, Settings }
 
@@ -49,7 +60,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val repo = orbit.repo
     val icons = orbit.icons
 
-    private val _apps = MutableStateFlow<List<AppInfo>>(emptyList())
+    private val _apps = MutableStateFlow(repo.cached())
     val apps: StateFlow<List<AppInfo>> = _apps.asStateFlow()
 
     private val _favorites = MutableStateFlow(prefs.favorites)
@@ -60,6 +71,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _columns = MutableStateFlow(prefs.columns)
     val columns: StateFlow<Int> = _columns.asStateFlow()
+
+    private val _theme = MutableStateFlow(Theme.entries.firstOrNull { it.name == prefs.theme } ?: Theme.Live)
+    val theme: StateFlow<Theme> = _theme.asStateFlow()
+
+    private val _effects = MutableStateFlow(prefs.effects)
+    val effects: StateFlow<Boolean> = _effects.asStateFlow()
+
+    /** Цвет приложения в фокусе, из него строится фон */
+    private val _focusAccent = MutableStateFlow(IconCache.DEFAULT_ACCENT)
+    val focusAccent: StateFlow<Int> = _focusAccent.asStateFlow()
+
+    /** Растёт, когда Home нажали уже на главном экране: вернуться в начало */
+    private val _homeTick = MutableStateFlow(0)
+    val homeTick: StateFlow<Int> = _homeTick.asStateFlow()
 
     private val _screen = MutableStateFlow(Screen.Home)
     val screen: StateFlow<Screen> = _screen.asStateFlow()
@@ -87,12 +112,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var currentName: String = ""
 
     init {
+        icons.preload(favoritesFirst(_apps.value))
         refresh()
         viewModelScope.launch {
             orbit.packageEvents.collect { pkg ->
                 // AirScreen только что поставили (в т.ч. из Play Маркета) → сразу в избранное
                 if (pkg == AIRPLAY_PKG && pkg !in _favorites.value) setFavorites(_favorites.value + pkg)
-                refresh()
+                // Play Маркет шлёт события пачками, читаем список один раз
+                refresh(delayMs = 600)
             }
         }
         viewModelScope.launch { InstallBus.events.collect { onInstallEvent(it) } }
@@ -107,15 +134,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun goHome() = go(Screen.Home)
 
+    fun onHomePressed() {
+        if (_screen.value == Screen.Home) _homeTick.value++ else goHome()
+        _moving.value = null
+    }
+
     // ---------- приложения ----------
 
-    fun refresh() {
+    private var lastRefresh = 0L
+
+    fun refresh(delayMs: Long = 0) {
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
+            delay(delayMs)
             val list = withContext(Dispatchers.IO) { repo.load() }
-            _apps.value = list
+            lastRefresh = SystemClock.elapsedRealtime()
+            if (list != _apps.value) {
+                _apps.value = list
+                withContext(Dispatchers.IO) { repo.save(list) }
+            }
+            icons.preload(favoritesFirst(list))
             seedFavorites(list)
         }
+    }
+
+    /** Об установке и удалении сообщает система, поэтому при возврате домой перечитываем редко */
+    fun refreshIfStale() {
+        if (SystemClock.elapsedRealtime() - lastRefresh > 10 * 60_000L) refresh(delayMs = 800)
+    }
+
+    private fun favoritesFirst(list: List<AppInfo>): List<AppInfo> {
+        val favs = prefs.favorites.toSet()
+        return list.sortedByDescending { it.pkg in favs }
+    }
+
+    fun onAppFocused(app: AppInfo) {
+        icons.peek(app)?.let { _focusAccent.value = it.accent }
     }
 
     private fun seedFavorites(list: List<AppInfo>) {
@@ -194,6 +248,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         _columns.value = next
         prefs.columns = next
+    }
+
+    fun cycleTheme() {
+        val next = Theme.entries[(_theme.value.ordinal + 1) % Theme.entries.size]
+        _theme.value = next
+        prefs.theme = next.name
+    }
+
+    fun toggleEffects() {
+        _effects.value = !_effects.value
+        prefs.effects = _effects.value
     }
 
     // ---------- витрина ----------

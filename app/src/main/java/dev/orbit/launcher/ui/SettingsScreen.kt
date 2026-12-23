@@ -2,7 +2,6 @@ package dev.orbit.launcher.ui
 
 import android.content.Intent
 import android.provider.Settings
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,8 +15,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -48,6 +49,8 @@ import kotlinx.coroutines.delay
 fun SettingsScreen(vm: MainViewModel) {
     val context = LocalContext.current
     val columns by vm.columns.collectAsStateWithLifecycle()
+    val theme by vm.theme.collectAsStateWithLifecycle()
+    val effects by vm.effects.collectAsStateWithLifecycle()
     val hidden by vm.hidden.collectAsStateWithLifecycle()
     val apps by vm.apps.collectAsStateWithLifecycle()
     val catalogUrl by vm.catalogUrl.collectAsStateWithLifecycle()
@@ -67,8 +70,7 @@ fun SettingsScreen(vm: MainViewModel) {
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier
-            .fillMaxSize()
-            .background(BackgroundBrush),
+            .fillMaxSize(),
         contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 32.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -80,13 +82,31 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
 
-        item { SectionTitle("ЛАУНЧЕР", Modifier.padding(start = 4.dp, top = 6.dp)) }
+        item { SectionTitle("Лаунчер", Modifier.padding(start = 4.dp, top = 6.dp)) }
+        item {
+            OrbitButton(
+                text = "Тема: ${theme.title}",
+                subtitle = "Нажимайте, чтобы выбрать",
+                icon = Icons.Filled.Favorite,
+                modifier = Modifier.fillMaxWidth().focusRequester(first),
+                onClick = vm::cycleTheme,
+            )
+        }
+        item {
+            OrbitButton(
+                text = "Плавные эффекты: " + if (effects) "включены" else "выключены",
+                subtitle = "Выключите, если приставка всё ещё подтормаживает",
+                icon = Icons.Filled.PlayArrow,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = vm::toggleEffects,
+            )
+        }
         item {
             OrbitButton(
                 text = "Колонок в сетке: $columns",
                 subtitle = "Нажмите, чтобы переключить 5 / 6 / 7",
                 icon = Icons.Filled.Star,
-                modifier = Modifier.fillMaxWidth().focusRequester(first),
+                modifier = Modifier.fillMaxWidth(),
                 onClick = vm::cycleColumns,
             )
         }
@@ -105,13 +125,13 @@ fun SettingsScreen(vm: MainViewModel) {
                 text = "Обновить список приложений",
                 icon = Icons.Filled.Refresh,
                 modifier = Modifier.fillMaxWidth(),
-                onClick = vm::refresh,
+                onClick = { vm.refresh() },
             )
         }
 
         buttonsSection(vm, bindings, serviceOn) { openAccessibilitySettings(vm) }
 
-        item { SectionTitle("СИСТЕМА", Modifier.padding(start = 4.dp, top = 12.dp)) }
+        item { SectionTitle("Система", Modifier.padding(start = 4.dp, top = 12.dp)) }
         item {
             OrbitButton(
                 text = "Установка APK: " + if (canInstall) "разрешена" else "не разрешена",
@@ -148,7 +168,7 @@ fun SettingsScreen(vm: MainViewModel) {
 
         item {
             SectionTitle(
-                "СКРЫТЫЕ ПРИЛОЖЕНИЯ · ${hiddenApps.size}",
+                "Скрытые приложения · ${hiddenApps.size}",
                 Modifier.padding(start = 4.dp, top = 12.dp),
             )
         }
