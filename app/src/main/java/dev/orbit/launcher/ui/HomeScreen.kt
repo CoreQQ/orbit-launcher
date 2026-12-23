@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.runtime.Composable
@@ -126,6 +127,7 @@ fun HomeScreen(vm: MainViewModel) {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             TopBar(
+                vm = vm,
                 onAirPlay = vm::openAirPlay,
                 onInstall = { vm.go(Screen.Install) },
                 onSettings = { vm.go(Screen.Settings) },
@@ -258,7 +260,7 @@ private fun Modifier.fadeAbove(state: LazyListState, index: Int): Modifier = gra
 
 /** Отдельно от экрана: проценты загрузки не перерисовывают сетку */
 @Composable
-private fun InstallStatus(vm: MainViewModel, modifier: Modifier) {
+fun InstallStatus(vm: MainViewModel, modifier: Modifier) {
     val install by vm.install.collectAsStateWithLifecycle()
     InstallStatusBar(state = install, onDismiss = vm::dismissInstall, modifier = modifier)
 }
@@ -289,8 +291,16 @@ private fun Hero(app: State<AppInfo?>, moving: Boolean) {
 }
 
 @Composable
-private fun TopBar(onAirPlay: () -> Unit, onInstall: () -> Unit, onSettings: () -> Unit) {
+private fun TopBar(vm: MainViewModel, onAirPlay: () -> Unit, onInstall: () -> Unit, onSettings: () -> Unit) {
     val context = LocalContext.current
+    val update by vm.update.collectAsStateWithLifecycle()
+    // Экран может быть открыт часами: проверяем и без возврата на него
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15 * 60_000L)
+            vm.checkUpdate()
+        }
+    }
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
             value = System.currentTimeMillis()
@@ -318,11 +328,18 @@ private fun TopBar(onAirPlay: () -> Unit, onInstall: () -> Unit, onSettings: () 
             text = dateFmt.format(Date(now)),
             fontSize = 15.sp,
             color = OrbitColors.TextDim,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.weight(1f))
+        HSpacer(12)
+        if (update != null) {
+            OrbitButton(text = "Обновить", icon = Icons.Filled.Refresh, selected = true, onClick = vm::installUpdate)
+            HSpacer(12)
+        }
         OrbitButton(text = "AirPlay", icon = Icons.Filled.Share, onClick = onAirPlay)
         HSpacer(12)
-        OrbitButton(text = "Установить APK", icon = Icons.Filled.Add, onClick = onInstall)
+        OrbitButton(text = "Установить", icon = Icons.Filled.Add, onClick = onInstall)
         HSpacer(12)
         OrbitButton(text = "Настройки", icon = Icons.Filled.Settings, onClick = onSettings)
     }

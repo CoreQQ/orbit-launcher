@@ -49,6 +49,7 @@ import kotlinx.coroutines.delay
 fun SettingsScreen(vm: MainViewModel) {
     val context = LocalContext.current
     val columns by vm.columns.collectAsStateWithLifecycle()
+    val update by vm.update.collectAsStateWithLifecycle()
     val theme by vm.theme.collectAsStateWithLifecycle()
     val effects by vm.effects.collectAsStateWithLifecycle()
     val hidden by vm.hidden.collectAsStateWithLifecycle()
@@ -82,6 +83,14 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
 
+        item {
+            OrbitButton(
+                text = update?.let { "Обновить Orbit до ${it.name}" } ?: "Проверить обновления",
+                subtitle = update?.notes?.ifBlank { null } ?: "Установлена версия ${BuildConfig.VERSION_NAME}",
+                icon = Icons.Filled.Refresh,
+                modifier = Modifier.fillMaxWidth(),
+            ) { if (update != null) vm.installUpdate() else vm.checkUpdate(manual = true) }
+        }
         item { SectionTitle("Лаунчер", Modifier.padding(start = 4.dp, top = 6.dp)) }
         item {
             OrbitButton(
@@ -202,6 +211,7 @@ fun SettingsScreen(vm: MainViewModel) {
         }
     }
     LearnOverlay(vm)
+    InstallStatus(vm, Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp))
     }
     ButtonDialogs(vm)
 }

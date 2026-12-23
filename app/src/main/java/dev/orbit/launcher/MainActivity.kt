@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         wasStopped = false
         vm.refreshIfStale()
+        vm.checkUpdate()
     }
 
     override fun onNewIntent(intent: Intent) {

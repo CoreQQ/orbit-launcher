@@ -2,10 +2,14 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+
+# Публикации идут по очереди, чтобы старая сборка не легла поверх новой
+concurrency:
+  group: build-${{ github.ref }}
 
 permissions:
   contents: write
@@ -34,7 +38,7 @@ jobs:
       - name: Build release APK
         env:
           VERSION_CODE: ${{ github.run_number }}
-          VERSION_NAME: 0.2.${{ github.run_number }}
+          VERSION_NAME: 0.3.${{ github.run_number }}
           ORBIT_KEYSTORE_PASSWORD: ${{ secrets.ORBIT_KEYSTORE_PASSWORD }}
           ORBIT_KEY_ALIAS: ${{ secrets.ORBIT_KEY_ALIAS }}
           ORBIT_KEY_PASSWORD: ${{ secrets.ORBIT_KEY_PASSWORD }}
@@ -45,7 +49,7 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk "out/orbit-launcher-0.2.${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "out/orbit-launcher-0.3.${{ github.run_number }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -57,3 +61,21 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: out/*.apk
+
+      # Канал обновлений: Orbit на приставке читает version.json отсюда
+      - name: Publish live update
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ github.run_number }}
+        run: |
+          mkdir live && cp out/*.apk "live/orbit-$N.apk" && cp out/*.apk live/orbit.apk
+          jq -n --argjson code "$N" --arg name "0.3.$N" \
+            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/live/orbit-$N.apk" \
+            --arg sha "$(sha256sum live/orbit.apk | cut -d' ' -f1)" --rawfile notes whatsnew.txt \
+            '{code:$code,name:$name,url:$url,sha256:$sha,notes:$notes}' > live/version.json
+          gh release view live >/dev/null 2>&1 || gh release create live --target dev --title "Orbit: обновления" --notes "Сюда попадает каждая сборка. Orbit обновляется отсюда сам."
+          gh release upload live "live/orbit-$N.apk" live/orbit.apk --clobber
+          gh release upload live live/version.json --clobber
+          # Храним три последние сборки
+          gh release view live --json assets --jq '.assets[].name' | grep -E '^orbit-[0-9]+[.]apk$' | sort -t- -k2 -n -r | tail -n +4 | xargs -r -I{} gh release delete-asset live {} -y

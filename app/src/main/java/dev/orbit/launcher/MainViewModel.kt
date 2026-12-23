@@ -16,6 +16,8 @@ import dev.orbit.launcher.install.CatalogState
 import dev.orbit.launcher.install.Downloader
 import dev.orbit.launcher.install.InstallBus
 import dev.orbit.launcher.install.InstallEvent
+import dev.orbit.launcher.install.UpdateInfo
+import dev.orbit.launcher.install.Updater
 import dev.orbit.launcher.keys.ButtonStore
 import dev.orbit.launcher.keys.KeyBinding
 import kotlinx.coroutines.CancellationException
@@ -406,6 +408,73 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             installFileInternal(file, temp = true)
+        }
+    }
+
+    // ---------- обновление Orbit ----------
+
+    private val _update = MutableStateFlow<UpdateInfo?>(null)
+    val update: StateFlow<UpdateInfo?> = _update.asStateFlow()
+
+    private var lastUpdateCheck = 0L
+    private var checkJob: Job? = null
+
+    /** Тихо, не чаще раза в 5 минут; manual — по кнопке, с ответом на экране */
+    fun checkUpdate(manual: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        if (!manual && lastUpdateCheck != 0L && now - lastUpdateCheck < 5 * 60_000L) return
+        if (checkJob?.isActive == true) return
+        lastUpdateCheck = now
+        checkJob = viewModelScope.launch {
+            // Не мешаем первому кадру и возврату на экран
+            if (!manual) delay(2_000)
+            try {
+                val found = Updater.check()
+                _update.value = found
+                if (manual) toast(found?.let { "Есть версия ${it.name}" } ?: "Установлена последняя версия")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (manual) toast("Не удалось проверить: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    fun installUpdate() {
+        val info = _update.value ?: return
+        if (isBusy) {
+            toast("Дождитесь окончания текущей установки")
+            return
+        }
+        if (!canInstall()) {
+            toast("Разрешите Orbit установку приложений и нажмите «Обновить» ещё раз")
+            ApkInstaller.unknownSourcesIntents(getApplication()).any { repo.start(it) }
+            return
+        }
+        val name = "Orbit ${info.name}"
+        currentName = name
+        installJob = viewModelScope.launch {
+            _install.value = InstallState.Downloading(name, -1f)
+            try {
+                val dir = File(getApplication<Application>().cacheDir, "apk").apply {
+                    mkdirs()
+                    listFiles()?.forEach { it.delete() }
+                }
+                val file = Downloader.download(info.url, File(dir, "orbit.apk")) { done, total ->
+                    _install.value = InstallState.Downloading(name, if (total > 0) done.toFloat() / total else -1f)
+                }
+                if (!withContext(Dispatchers.IO) { Updater.matches(file, info.sha256) }) {
+                    file.delete()
+                    _install.value = InstallState.Failed(name, "Файл скачался с ошибкой. Попробуйте через минуту")
+                    return@launch
+                }
+                installFileInternal(file, temp = true)
+            } catch (e: CancellationException) {
+                _install.value = InstallState.Idle
+                throw e
+            } catch (e: Exception) {
+                _install.value = InstallState.Failed(name, "Ошибка загрузки: ${e.message ?: e.javaClass.simpleName}")
+            }
         }
     }
 

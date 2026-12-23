@@ -26,6 +26,9 @@ sealed interface CatalogState {
 
 object Catalog {
 
+    private const val LIVE =
+        "https://raw.githubusercontent.com/CoreQQ/orbit-launcher/dev/app/src/main/assets/catalog.json"
+
     /**
      * Формат:
      * { "apps": [ { "name": "...", "package": "...", "description": "...", "url": "https://....apk" } ] }
@@ -55,7 +58,11 @@ object Catalog {
 
     /** Удалённая витрина, при ошибке — встроенная + текст ошибки */
     suspend fun load(context: Context, remoteUrl: String): CatalogState.Ready {
-        if (remoteUrl.isBlank()) return CatalogState.Ready(builtIn(context), "встроенная")
+        if (remoteUrl.isBlank()) {
+            // Витрина Orbit обновляется по сети; без интернета — копия из приложения
+            val items = runCatching { parse(Downloader.fetchText(LIVE)) }.getOrNull()
+            return CatalogState.Ready(items ?: builtIn(context), if (items != null) "Orbit" else "встроенная")
+        }
         return try {
             CatalogState.Ready(parse(Downloader.fetchText(remoteUrl)), remoteUrl)
         } catch (e: Exception) {
