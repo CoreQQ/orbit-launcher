@@ -251,7 +251,7 @@ private fun Modifier.fadeAbove(state: LazyListState, index: Int): Modifier = gra
     alpha = if (item == null || item.offset >= 0) {
         1f
     } else {
-        (1f + item.offset / (item.size * 0.55f)).coerceIn(0f, 1f)
+        (1f + item.offset / (item.size * 0.3f)).coerceIn(0f, 1f)
     }
     compositingStrategy = CompositingStrategy.ModulateAlpha
 }
