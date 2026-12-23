@@ -31,7 +31,7 @@ import java.io.File
 
 /** accent = null: фон подстраивается под приложение в фокусе */
 enum class Theme(val title: String, val accent: Int?) {
-    Live("Живая: цвет приложения", null),
+    Live("Живая (цвет приложения)", null),
     Ocean("Океан", 0xFF6C8CFF.toInt()),
     Aurora("Аврора", 0xFF5CF2C2.toInt()),
     Sunset("Закат", 0xFFF2A25C.toInt()),
