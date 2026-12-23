@@ -2,7 +2,8 @@ set -x
 S=shots
 adb install -r app/build/outputs/apk/release/app-release.apk
 adb shell appops set dev.orbit.launcher REQUEST_INSTALL_PACKAGES allow
-adb shell cmd package set-home-activity dev.orbit.launcher/.MainActivity
+adb shell pm disable-user --user 0 com.google.android.tvlauncher
+adb shell pm list packages | grep -i launcher
 adb shell settings put system time_12_24 24
 shot(){ sleep "${2:-1.5}"; adb exec-out screencap -p > $S/$1.png; }
 k(){ for x in "$@"; do adb shell input keyevent $x; sleep 0.4; done; }
